@@ -1,0 +1,181 @@
+{
+  "name": "Content Repurposer v1",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Repurpose a piece of work",
+        "formDescription": "Paste a build note, session log, or finished piece of work. Returns a LinkedIn post, a carousel outline and a short-video script — each checked against the brand voice rules before it reaches you.",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "Title", "requiredField": true },
+            { "fieldLabel": "Source", "fieldType": "textarea", "requiredField": true },
+            { "fieldLabel": "Angle", "fieldType": "dropdown", "fieldOptions": { "values": [{ "option": "Open loop" }, { "option": "Counterintuitive claim" }, { "option": "Constraint as brief" }, { "option": "Quiet flex" }, { "option": "Pattern interrupt" }, { "option": "Borrowed frame" }, { "option": "I tried it so you don't have to" }, { "option": "Let the agent choose" }] } }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cr-form",
+      "name": "Source Intake",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [-620, 0],
+      "webhookId": "repurpose-intake-v1"
+    },
+    {
+      "parameters": {
+        "model": { "__rl": true, "mode": "id", "value": "claude-haiku-4-5" },
+        "options": { "temperature": 0.7 }
+      },
+      "id": "cr-claude",
+      "name": "Claude Haiku",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.5,
+      "position": [-380, 200],
+      "credentials": { "anthropicApi": { "id": "MVanthropic00001", "name": "Anthropic API" } }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Repurpose this work into three formats.\n\nTitle: {{ $json.Title }}\nRequested angle: {{ $json.Angle }}\n\nSOURCE:\n{{ $json.Source }}\n\nJSON only.",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You turn one piece of finished work into three publishable drafts for a solo systems builder who ships AI agents and automations, and documents the process publicly.\n\nHER VOICE — this is the whole job:\n- Calm, specific, first-person. Earned authority, never proving.\n- Anti-hustle. She would rather undersell than oversell.\n- Specificity IS the credibility. Name the tool, the number, the time, the cost. \"I built an n8n workflow that scores leads in 6.75s\" beats \"I automated my process\".\n- Constraints are the brand, not an apology: $0 stack, solo, ADHD, pre-revenue. State them flatly.\n- One idea per paragraph. End on a statement, never a question.\n- Show the artifact first, explain after.\n- Humour is dry and self-deprecating, or absent. Never forced.\n\nANGLES — use the requested one, or pick the best fit if asked to choose:\nopen loop · counterintuitive claim · constraint as brief · quiet flex · pattern interrupt · borrowed frame · I tried it so you don't have to\n\nBANNED, absolutely: grind, crush it, 10x, hustle, guru, unlock, game-changer, supercharge, elevate, seamless, robust, cutting-edge, revolutionise, empower, leverage (as a verb), delve, dive in, \"reach out\", \"circle back\", \"touch base\", \"in today's fast-paced\", \"passionate about\", \"I hope this finds you well\", \"game changer\", \"needle-mover\". Also banned: em-dash-heavy rhythm, three-item lists used as a tic, and starting a post with \"Ever wondered\".\n\nNever invent a number, client, or result that is not in the source. If the source has no number, write around it — do not manufacture one.\n\nOUTPUT:\n- linkedin_post: 120-200 words. Hook in the first line, which must work as a standalone.\n- carousel: 5 slides, each an object {headline, body}. Headline max 8 words, body max 25.\n- video_script: 30 seconds spoken, ~75 words, written to be read aloud. No stage directions.\n- angle_used and why: one sentence each.\n\nRespond with JSON only, no markdown fence:\n{\n  \"angle_used\": \"...\",\n  \"why\": \"...\",\n  \"linkedin_post\": \"...\",\n  \"carousel\": [{\"headline\":\"...\",\"body\":\"...\"}],\n  \"video_script\": \"...\"\n}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "cr-chain",
+      "name": "AI Repurposer",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [-380, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Same defensive contract as the other two agents, plus the thing that makes\n// this one worth having: the brand-voice rules are enforced in CODE, not left\n// to the prompt. A model asked nicely not to say \"unlock\" will still say\n// \"unlock\" eventually. This catches it every time.\n\nconst form = $('Source Intake').item.json;\nconst raw = $input.first().json.text ?? $input.first().json.response ?? '';\n\nlet ai;\ntry {\n  const cleaned = String(raw).replace(/^\\s*```(?:json)?/i, '').replace(/```\\s*$/, '').trim();\n  ai = JSON.parse(cleaned);\n} catch (e) {\n  ai = { angle_used: 'unknown', why: '', linkedin_post: '', carousel: [], video_script: '' };\n}\n\nconst linkedin = String(ai.linkedin_post ?? '');\nconst script = String(ai.video_script ?? '');\nconst carousel = Array.isArray(ai.carousel) ? ai.carousel : [];\nconst carouselText = carousel.map((s) => `${s.headline ?? ''} — ${s.body ?? ''}`).join('\\n');\n\nconst all = [linkedin, script, carouselText].join('\\n').toLowerCase();\n\n// The anti-hustle filter, from about-me/anti-ai-writing-style.md.\nconst BANNED = [\n  'grind', 'crush it', '10x', 'hustle', 'guru', 'unlock', 'game-changer', 'game changer',\n  'supercharge', 'elevate', 'seamless', 'robust', 'cutting-edge', 'revolutionis', 'revolutioniz',\n  'empower', 'delve', 'dive in', 'reach out', 'circle back', 'touch base',\n  \"in today's fast-paced\", 'passionate about', 'needle-mover', 'ever wondered'\n];\nconst flags = BANNED.filter((w) => all.includes(w));\n\n// Structural checks the prompt can't reliably self-police.\nif (linkedin.trim().endsWith('?')) flags.push('ends on a question');\nconst words = linkedin.trim().split(/\\s+/).filter(Boolean).length;\nif (words && (words < 90 || words > 230)) flags.push(`linkedin length ${words} words`);\nif (carousel.length && carousel.length !== 5) flags.push(`carousel has ${carousel.length} slides, expected 5`);\nif (!linkedin.trim()) flags.push('no linkedin post produced');\n\nreturn [{\n  json: {\n    created_at: new Date().toISOString(),\n    source_title: form.Title ?? '',\n    source_text: form.Source ?? '',\n    angle: ai.angle_used ?? form.Angle ?? '',\n    why: ai.why ?? '',\n    linkedin_post: linkedin,\n    carousel: carouselText,\n    video_script: script,\n    voice_flags: flags.join(', '),\n    needs_rewrite: flags.length > 0\n  }\n}];"
+      },
+      "id": "cr-parse",
+      "name": "Parse & Merge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "has-source",
+              "leftValue": "={{ $json.source_text }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "cr-guard",
+      "name": "Has source?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": { "__rl": true, "mode": "id", "value": "as52tX9eWRYkDxql" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $('Parse & Merge').item.json.created_at }}",
+            "created_at": "={{ $('Parse & Merge').item.json.created_at }}",
+            "source_title": "={{ $('Parse & Merge').item.json.source_title }}",
+            "angle": "={{ $('Parse & Merge').item.json.angle }}",
+            "linkedin_post": "={{ $('Parse & Merge').item.json.linkedin_post }}",
+            "carousel": "={{ $('Parse & Merge').item.json.carousel }}",
+            "video_script": "={{ $('Parse & Merge').item.json.video_script }}",
+            "voice_flags": "={{ $('Parse & Merge').item.json.voice_flags }}",
+            "needs_rewrite": "={{ $('Parse & Merge').item.json.needs_rewrite }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "cr-log",
+      "name": "Log to Drafts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [340, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "needs-rewrite",
+              "leftValue": "={{ $('Parse & Merge').item.json.needs_rewrite }}",
+              "rightValue": "true",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "cr-route",
+      "name": "Voice check failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [580, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🟠 VOICE CHECK FAILED — {{ $('Parse & Merge').item.json.source_title }}\n\nFlagged: {{ $('Parse & Merge').item.json.voice_flags }}\n\nAngle: {{ $('Parse & Merge').item.json.angle }}\n\n--- LINKEDIN (needs a pass) ---\n{{ $('Parse & Merge').item.json.linkedin_post }}\n\nDraft is saved either way. Rewrite the flagged bits or run it again.",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "cr-flag",
+      "name": "Flag for Rewrite",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [820, -110],
+      "credentials": { "telegramApi": { "id": "MVtelegram000001", "name": "Telegram Bot" } }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🟢 Drafts ready — {{ $('Parse & Merge').item.json.source_title }}\n\nAngle: {{ $('Parse & Merge').item.json.angle }}\nWhy: {{ $('Parse & Merge').item.json.why }}\n\n--- LINKEDIN ---\n{{ $('Parse & Merge').item.json.linkedin_post }}\n\n--- CAROUSEL ---\n{{ $('Parse & Merge').item.json.carousel }}\n\n--- 30s SCRIPT ---\n{{ $('Parse & Merge').item.json.video_script }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "cr-queue",
+      "name": "Send Drafts",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [820, 110],
+      "credentials": { "telegramApi": { "id": "MVtelegram000001", "name": "Telegram Bot" } }
+    }
+  ],
+  "connections": {
+    "Source Intake": { "main": [[{ "node": "AI Repurposer", "type": "main", "index": 0 }]] },
+    "Claude Haiku": { "ai_languageModel": [[{ "node": "AI Repurposer", "type": "ai_languageModel", "index": 0 }]] },
+    "AI Repurposer": { "main": [[{ "node": "Parse & Merge", "type": "main", "index": 0 }]] },
+    "Parse & Merge": { "main": [[{ "node": "Has source?", "type": "main", "index": 0 }]] },
+    "Has source?": { "main": [[{ "node": "Log to Drafts", "type": "main", "index": 0 }], []] },
+    "Log to Drafts": { "main": [[{ "node": "Voice check failed?", "type": "main", "index": 0 }]] },
+    "Voice check failed?": {
+      "main": [
+        [{ "node": "Flag for Rewrite", "type": "main", "index": 0 }],
+        [{ "node": "Send Drafts", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}
