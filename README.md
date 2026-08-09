@@ -55,6 +55,28 @@ Run 33 is the honest half. Fed a source that explicitly demanded "crush it", "hu
 "game-changing 10x growth", "seamless robust cutting-edge", the model resisted most of it on its
 own — and the two that survived were caught by the gate rather than by a human noticing later.
 
+### The delivery bug runs 32 and 33 never triggered — fixed 2026-08-09
+
+Both Telegram nodes shipped with no `parse_mode` set. That is not "plain text": n8n's Telegram node
+forces **legacy Markdown** whenever the field is falsy (`addAdditionalFields` in
+`GenericFunctions.js` — `if (!additionalFields.parse_mode) additionalFields.parse_mode =
+'Markdown'`). A single `_` or `*` then makes Telegram reject the whole message:
+
+```
+Bad Request: can't parse entities: Can't find end of the entity starting at byte offset 30
+```
+
+This agent is the most exposed of the three, because it pipes **model-written prose** —
+`linkedin_post`, `carousel`, `video_script` — straight into the alert, and drafts use underscores
+and asterisks freely. Runs 32 and 33 passed on luck. `Log to Drafts` runs before either send, so
+the draft would have been saved and looked fine while nothing arrived.
+
+Same fix as the inbox agent (`inbox-triage-agent` 0cbf416): `parse_mode=HTML` plus HTML-escaped
+`tg_*` copies of every interpolated field. Raw fields stay unescaped for the data table.
+
+Verified live (exec 40) with a title of `quote_request *pricing* <urgent> & invoice_chase` —
+drafts delivered. Applied to the running n8n workflow too, not just this file.
+
 ---
 
 ## Running it

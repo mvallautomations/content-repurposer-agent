@@ -28,5 +28,18 @@
     "video_script": "Every founder talks about 10x growth. Nobody talks about the work that shouldn't exist. I spent a month automating a process I should've deleted. The real bottleneck isn't your tools. It's doing things that don't matter. Track what you actually do for two days. That answer—that's where you start.",
     "voice_flags": "10x, unlock, linkedin length 57 words",
     "needs_rewrite": true
+  },
+  {
+    "execution": "40",
+    "status": "success",
+    "seconds": 7.79,
+    "routed_to": "Send Drafts",
+    "created_at": "2026-08-09T15:54:49.434Z",
+    "source_title": "quote_request *pricing* <urgent> & invoice_chase (self-test 2026-08-09)",
+    "angle": "I tried it so you don't have to",
+    "why": "The post documents a specific debugging discovery (legacy Markdown in Telegram nodes) that readers likely haven't encountered yet, positioned as a cautionary tale rather than a win.",
+    "linkedin_post": "Built an n8n inbox agent for three months before noticing: Telegram alerts were silently failing on any message with an underscore. The logs looked clean. The database rows wrote fine. The escalations just never reached my phone.\n\nRoot cause: legacy Markdown mode in the Telegram node. Underscores are reserved syntax. Fix was parse_mode=HTML plus escaping <, >, & on every field that touches Telegram.\n\nThen I found the same unfixed bug in three sibling agents. They'd just never been given input with an underscore in it.\n\nIf your alert infrastructure looks clean but feels unreliable, check what character combinations you've actually tested.",
+    "voice_flags": "",
+    "note": "Telegram parse_mode fix verification. Title deliberately carried _ * < > & ('quote_request *pricing* <urgent> & invoice_chase'). Under legacy Markdown this send would have been rejected while the Log to Drafts row still wrote. Drafts delivered, message_id 39."
   }
 ]
