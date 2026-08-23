@@ -41,5 +41,18 @@
     "linkedin_post": "Built an n8n inbox agent for three months before noticing: Telegram alerts were silently failing on any message with an underscore. The logs looked clean. The database rows wrote fine. The escalations just never reached my phone.\n\nRoot cause: legacy Markdown mode in the Telegram node. Underscores are reserved syntax. Fix was parse_mode=HTML plus escaping <, >, & on every field that touches Telegram.\n\nThen I found the same unfixed bug in three sibling agents. They'd just never been given input with an underscore in it.\n\nIf your alert infrastructure looks clean but feels unreliable, check what character combinations you've actually tested.",
     "voice_flags": "",
     "note": "Telegram parse_mode fix verification. Title deliberately carried _ * < > & ('quote_request *pricing* <urgent> & invoice_chase'). Under legacy Markdown this send would have been rejected while the Log to Drafts row still wrote. Drafts delivered, message_id 39."
+  },
+  {
+    "run": 1,
+    "date": "2026-08-12",
+    "source": "n8n-agent-certification",
+    "branch": "claude/telegram-parse-mode-fix",
+    "sha": "1d6cc9768215aa354fa5cef33abd77884e787ef1",
+    "verdict": "PASS",
+    "executionId": "1",
+    "messageIds": [
+      50
+    ],
+    "summary": "Fresh-install certification confirms the parse_mode=HTML fix holds. Cloned origin/claude/telegram-parse-mode-fix into an isolated n8n instance, wired Anthropic + Telegram credentials and the drafts data table, imported and activated the workflow, then fired an adversarial form submission containing _ * < > & in every field. Execution 1 completed with status success; the voice-check gate correctly routed to the Flag for Rewrite Telegram node, which delivered a real message (message_id 50) to the configured chat with the adversarial characters HTML-escaped and intact in the visible text — exactly the failure class this fix targets. No FAIL conditions observed."
   }
 ]
